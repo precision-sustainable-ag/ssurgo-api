@@ -9,7 +9,7 @@ export const vegspec = async (lat, lon, server) => {
   if (psa) {
     const query = `
       SELECT mukey FROM mupolygon
-      WHERE ST_Contains(shape, ST_Transform(ST_SetSRID(ST_MakePoint($1, $2), 4326), 5070))
+      WHERE ST_Contains(shape, ST_SetSRID(ST_MakePoint($1, $2), 4326))
     `;
 
     // console.log(query);

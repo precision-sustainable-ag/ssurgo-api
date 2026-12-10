@@ -3,28 +3,60 @@
     Returns SSURGO tabular attributes for the mapunit(s) at a given latitude/longitude,
     within a polygon, or for explicit mukey values. The set of joined SSURGO tables is
     controlled by the <code>categories</code> parameter. If <code>server=psa</code> (default) data are fetched
-    from your Postgres instance; if <code>server=usda</code>, the query is run against USDA SDA.
+    from the PSA PostgreSQL/PostGIS database (October 2026 SSURGO release); if <code>server=usda</code>, the query is run against USDA SDA.
     When <code>output=query</code>, the endpoint returns the generated SQL instead of data.
   </p>
   <p><strong>Notes</strong></p>
   <ul>
     <li>At least one of (<code>lat</code>+<code>lon</code>), <code>polygon</code>, or <code>mukey</code> is required.</li>
     <li>If none are provided, the route serves an HTML page (index.html).</li>
-    <li>Responses > 10,000 rows or empty result sets return HTTP 400 with an error message.</li>
-    <li><code>component=max</code> filters the result to the component(s) with the maximum <code>comppct_r</code>
-        (globally or per-mukey). <code>component=major</code> (or <code>max</code>/<code>major</code>) also applies
-        <code>majcompflag='Yes'</code>.</li>
+    <li>If a spatial lookup finds no mapunit keys, the response is HTTP 200 with an empty array (<code>[]</code>).</li>
+    <li>Responses exceeding 10,000 rows, or empty tabular results after a mapunit lookup, return HTTP 400 with an error message.</li>
+    <li>PSA spatial lookups use native WGS84 (EPSG:4326) geometries, with containment tests for points and intersection tests for polygons.</li>
+    <li><code>component=max</code> filters the result to the major component(s) with the maximum non-null
+        <code>comppct_r</code> independently for each mukey. Ties and all matching horizon rows are retained.
+        Both <code>component=major</code> and <code>component=max</code> apply <code>majcompflag='Yes'</code>.
+        Use categories that include <code>mukey</code> and <code>comppct_r</code> when requesting <code>component=max</code>.</li>
     <li>Unless <code>showseriesonly=false</code>, if component-level tables are joined the query adds
         <code>compkind='Series'</code>.</li>
+  </ul>
+  <p><strong>Example routes (GET)</strong></p>
+  <ul>
+    <li>Point lookup: <a href="/?lat=35&amp;lon=-79" target="_blank" rel="noopener"><code>/?lat=35&amp;lon=-79</code></a></li>
+    <li>USDA point lookup: <a href="/?lat=35&amp;lon=-79&amp;server=usda" target="_blank" rel="noopener"><code>/?lat=35&amp;lon=-79&amp;server=usda</code></a></li>
+    <li>Single mapunit: <a href="/?mukey=566308" target="_blank" rel="noopener"><code>/?mukey=566308</code></a></li>
+    <li>Multiple mapunits: <a href="/?mukey=566308,2578668" target="_blank" rel="noopener"><code>/?mukey=566308,2578668</code></a></li>
+    <li>Polygon intersection (longitude latitude pairs): <a href="/?polygon=-79.001%2034.999,-78.999%2034.999,-78.999%2035.001,-79.001%2035.001,-79.001%2034.999" target="_blank" rel="noopener"><code>/?polygon=-79.001%2034.999,-78.999%2034.999,-78.999%2035.001,-79.001%2035.001,-79.001%2034.999</code></a></li>
+    <li>Major components: <a href="/?mukey=566308&amp;component=major" target="_blank" rel="noopener"><code>/?mukey=566308&amp;component=major</code></a></li>
+    <li>Dominant major component(s): <a href="/?mukey=566308&amp;component=max" target="_blank" rel="noopener"><code>/?mukey=566308&amp;component=max</code></a></li>
+    <li>Mapunit aggregate attributes only: <a href="/?mukey=566308&amp;categories=clear+muaggatt" target="_blank" rel="noopener"><code>/?mukey=566308&amp;categories=clear+muaggatt</code></a></li>
+    <li>Include non-series components: <a href="/?mukey=566308&amp;showseriesonly=false" target="_blank" rel="noopener"><code>/?mukey=566308&amp;showseriesonly=false</code></a></li>
+    <li>Generated SQL: <a href="/?mukey=566308&amp;output=query" target="_blank" rel="noopener"><code>/?mukey=566308&amp;output=query</code></a></li>
+    <li>No soil coverage (empty array): <a href="/?lat=35&amp;lon=-60" target="_blank" rel="noopener"><code>/?lat=35&amp;lon=-60</code></a></li>
   </ul>
 </div>
 
 <div data-route="/mapunits">
   For each WGS84 point in the request, finds the containing SSURGO mapunit
   and returns the component(s) with the maximum <code>comppct_r</code> for that mukey.
-  Points are transformed from EPSG:4326 to EPSG:5070 for containment tests.
+  Containment tests use native WGS84 (EPSG:4326) geometries directly in the PSA PostgreSQL/PostGIS database; no coordinate transformation is required.
   Components with names in {'notcom','miscellaneous area','unknown','undefined'}
   are excluded. Ties on max <code>comppct_r</code> may yield multiple rows per point.
+  <p><strong>Example request (POST)</strong></p>
+  <pre><code>POST /mapunits
+Content-Type: application/json
+
+{
+  "points": [
+    {"lat": 34, "lon": -83},
+    {"lat": 35, "lon": -79},
+    {"lat": 42, "lon": -93}
+  ]
+}</code></pre>
+  <p><strong>Example cURL (Windows Command Prompt)</strong></p>
+  <pre><code>curl -X POST "https://ssurgo.covercrop-data.org/mapunits" ^
+  -H "Content-Type: application/json" ^
+  -d "{\"points\":[{\"lat\":34,\"lon\":-83},{\"lat\":35,\"lon\":-79},{\"lat\":42,\"lon\":-93}]}"</code></pre>
 </div>
 
 <div data-route="/vegspec">
@@ -34,11 +66,16 @@
     component), including texture aggregates and ecological class info.
   </p>
   <ul>
-    <li>When <code>server=psa</code> (default), the mukey is resolved against your local <code>mupolygon</code> via <code>ST_Contains(ST_Transform(point4326, 5070))</code>.</li>
+    <li>When <code>server=psa</code> (default), the mukey is resolved against the PSA <code>mupolygon</code> table via <code>ST_Contains(shape, ST_SetSRID(ST_MakePoint(lon, lat), 4326))</code>.</li>
     <li>When <code>server=usda</code>, the mukey is resolved via <code>SDA_Get_Mukey_from_intersection_with_WktWgs84('point(lon lat)')</code>.</li>
     <li>Results are filtered to <code>compkind IN ('Series','Family','Taxadjunct')</code> and ordered by <code>comppct_r DESC</code>, <code>compname</code>, <code>hzdept_r</code>.</li>
     <li>Texture fields (<code>texdesc</code>, <code>texcl</code>) are aggregated (distinct when <code>server=psa</code>).</li>
     <li>If no mukey is found, the response is <code>200</code> with an empty array.</li>
+  </ul>
+  <p><strong>Example routes (GET)</strong></p>
+  <ul>
+    <li>PSA (default): <a href="/vegspec?lat=35&amp;lon=-79" target="_blank" rel="noopener"><code>/vegspec?lat=35&amp;lon=-79</code></a></li>
+    <li>USDA: <a href="/vegspec?lat=35&amp;lon=-79&amp;server=usda" target="_blank" rel="noopener"><code>/vegspec?lat=35&amp;lon=-79&amp;server=usda</code></a></li>
   </ul>
 </div>
 
@@ -50,11 +87,11 @@
   </p>
   <p><strong>Behavior</strong></p>
   <ul>
-    <li>If <code>server=psa</code> (default), the query runs against your local Postgres <code>mupolygon</code> table using <code>ST_Contains(shape, ST_Transform(ST_SetSRID(ST_MakePoint(lon,lat),4326),5070))</code>.</li>
+    <li>If <code>server=psa</code> (default), the query runs against the PSA PostgreSQL/PostGIS <code>mupolygon</code> table using <code>ST_Contains(shape, ST_SetSRID(ST_MakePoint(lon, lat), 4326))</code>.</li>
     <li>If <code>server=usda</code>, the query is sent to USDA SDM Data Access (<code>tabular/post.rest</code>) using a SQL geometry intersection test (<code>mupolygongeo.STIntersects(geometry::STGeomFromText('POINT(lon lat)',4326))=1</code>).</li>
     <li>The USDA call may be slower and occasionally returns HTTP 400/500.</li>
     <li>Coordinates are returned in WGS84 (EPSG:4326).</li>
-    <li>The helper converts WKT to GeoJSON internally (<code>wktToGeoJSON</code>).</li>
+    <li>PSA returns WKT and GeoJSON coordinates directly from the native MultiPolygon geometry without transformation. For USDA results, the WKT-to-GeoJSON helper converts the returned geometry internally.</li>
   </ul>
   <p><strong>Output fields</strong></p>
   <ul>
@@ -62,5 +99,10 @@
     <li><code>mukey</code>: SSURGO mapunit key</li>
     <li><code>polygon</code>: WKT string of the mapunit geometry</li>
     <li><code>polygonarray</code>: nested coordinate arrays (GeoJSON format)</li>
+  </ul>
+  <p><strong>Example routes (GET)</strong></p>
+  <ul>
+    <li>PSA (default): <a href="/polygon?lat=35&amp;lon=-79" target="_blank" rel="noopener"><code>/polygon?lat=35&amp;lon=-79</code></a></li>
+    <li>USDA: <a href="/polygon?lat=35&amp;lon=-79&amp;server=usda" target="_blank" rel="noopener"><code>/polygon?lat=35&amp;lon=-79&amp;server=usda</code></a></li>
   </ul>
 </div>

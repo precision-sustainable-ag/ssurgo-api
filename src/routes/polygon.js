@@ -28,7 +28,7 @@ export const polygon = async (lat, lon, server) => {
       WHERE mupolygongeo.STIntersects(geometry::STGeomFromText('POINT(${lon} ${lat})', 4326)) = 1;
     `;
 
-    axios
+    return axios
       .post(`https://sdmdataaccess.sc.egov.usda.gov/tabular/post.rest`, {
         query,
         format: 'JSON',
@@ -54,12 +54,12 @@ export const polygon = async (lat, lon, server) => {
         ${lon} as lon,
         ${lat} as lat,
         mukey,
-        ST_AsText(ST_Transform(shape, 4326)) as polygon,
-        (ST_AsGeoJSON(ST_Multi(ST_Transform(shape, 4326)))::jsonb->'coordinates') as polygonarray
+        ST_AsText(shape) as polygon,
+        (ST_AsGeoJSON(shape)::jsonb->'coordinates') as polygonarray
       FROM
         mupolygon
       WHERE
-        ST_Contains(shape, ST_Transform(ST_SetSRID(ST_MakePoint(${lon}, ${lat}), 4326), 5070))
+        ST_Contains(shape, ST_SetSRID(ST_MakePoint(${lon}, ${lat}), 4326))
     `;
 
     const { rows } = await pool.query(query);
