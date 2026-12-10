@@ -459,30 +459,18 @@ export const ssurgo = async (
       return reply.code(400).send({ ERROR: 'No data found' });
     } else {
       if (component === 'max') {
-        const col = data1[0].indexOf('comppct_r');
-        const mcol = data1[0].indexOf('mukey');
+        const max = new Map();
 
-        let max = mukey ? {} : -Infinity;
+        for (const row of data1) {
+          if (row.comppct_r == null) continue;
 
-        if (mukey) {
-          mukey.split(',').forEach((key) => {
-            max[key] = -Infinity;
-          });
+          const pct = Number(row.comppct_r);
+          max.set(row.mukey, Math.max(max.get(row.mukey) ?? -Infinity, pct));
         }
 
-        data1.slice(1).forEach((row) => {
-          const key = row[mcol];
-          if (mukey) {
-            max[key] = Math.max(max[key], +row[col]);
-          } else {
-            max = Math.max(max, +row[col]);
-          }
-        });
-
-        data1 = data1.slice().filter((row, i2) => {
-          const key = row[mcol];
-          return i2 === 0 || row[col] === max[key] || row[col] === max;
-        });
+        data1 = data1.filter(
+          (row) => row.comppct_r != null && Number(row.comppct_r) === max.get(row.mukey),
+        );
       }
 
       return data1;
@@ -490,6 +478,10 @@ export const ssurgo = async (
   }; // outputData
 
   const ssurgo1 = async () => {
+    if (!mukey?.length) {
+      return [];
+    }
+
     const attr = [];
 
     if (lat !== 'NULL') {
@@ -743,11 +735,11 @@ export const ssurgo = async (
       const query = polygon
         ? `
           SELECT mukey FROM mupolygon
-          WHERE ST_Intersects(shape, ST_Transform(ST_SetSRID(ST_MakePolygon('LINESTRING(${polygon})'), 4326), 5070))
+          WHERE ST_Intersects(shape, ST_SetSRID(ST_MakePolygon('LINESTRING(${polygon})'), 4326))
         `
         : `
           SELECT mukey FROM mupolygon
-          WHERE ST_Contains(shape, ST_Transform(ST_SetSRID(ST_MakePoint(${lon}, ${lat}), 4326), 5070))
+          WHERE ST_Contains(shape, ST_SetSRID(ST_MakePoint(${lon}, ${lat}), 4326))
         `;
       const { rows } = await pool.query(query);
       mukey = rows.map((row) => `'${row.mukey}'`);
