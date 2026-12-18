@@ -15,7 +15,7 @@ export const mapunits = async (points) => {
         ${valuesSql}
     ) AS pt(lon, lat)
     CROSS JOIN LATERAL (
-      SELECT ST_Transform(ST_SetSRID(ST_MakePoint(pt.lon, pt.lat), 4326), 5070) AS geom
+      SELECT ST_Point(pt.lon, pt.lat, 4326) AS geom
     ) AS g
     JOIN mupolygon p
       ON p.shape && g.geom
